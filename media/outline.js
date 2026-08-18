@@ -15,6 +15,7 @@
 	let navLockTimer = null;
 	let skipNextCursorLine = false;
 	let mouseDownOnList = false;
+	let collapsedPaths = {};
 
 	const toggleCase = document.getElementById('toggleCase');
 	const toggleFuzzy = document.getElementById('toggleFuzzy');
@@ -32,6 +33,14 @@
 		filterItems(searchInput.value);
 		previewIndex = 0; selectedIndex = -1; render();
 	});
+
+	const collapseAllBtn = document.getElementById('collapseAllBtn');
+	const collapseAllIcon = collapseAllBtn ? collapseAllBtn.querySelector('.codicon') : null;
+	if (collapseAllBtn) {
+		collapseAllBtn.addEventListener('click', function() {
+			toggleCollapseAll();
+		});
+	}
 
 	function lockNav() {
 		if (navLockTimer) { clearTimeout(navLockTimer); }
@@ -59,20 +68,79 @@
 		22:'enum-member',23:'struct',24:'event',25:'operator',26:'type-parameter'
 	};
 
-	function flattenItems(items, depth) {
+	function flattenItems(items, depth, parentPath, ignoreCollapsed) {
 		depth = depth || 0;
+		parentPath = parentPath || '';
 		const result = [];
 		for (var i = 0; i < items.length; i++) {
 			var item = items[i];
 			var copy = Object.assign({}, item);
 			copy.depth = depth;
+			copy.path = (parentPath ? parentPath + '/' : '') + item.name + '@' + item.line;
+			var hasChildren = item.children && item.children.length > 0;
+			copy.hasChildren = hasChildren;
+			copy.collapsed = hasChildren && !ignoreCollapsed && !!collapsedPaths[copy.path];
 			result.push(copy);
-			if (item.children && item.children.length > 0) {
-				var childFlat = flattenItems(item.children, depth + 1);
+			if (hasChildren && !copy.collapsed) {
+				var childFlat = flattenItems(item.children, depth + 1, copy.path, ignoreCollapsed);
 				for (var j = 0; j < childFlat.length; j++) { result.push(childFlat[j]); }
 			}
 		}
 		return result;
+	}
+
+	// 收集所有有子项的符号路径，用于全部折叠
+	function collectCollapsePaths(items, parentPath) {
+		parentPath = parentPath || '';
+		for (var i = 0; i < items.length; i++) {
+			var item = items[i];
+			var path = (parentPath ? parentPath + '/' : '') + item.name + '@' + item.line;
+			if (item.children && item.children.length > 0) {
+				collapsedPaths[path] = true;
+				collectCollapsePaths(item.children, path);
+			}
+		}
+	}
+
+	// 是否存在任一展开（未折叠）的有子项符号
+	function anyExpanded(items, parentPath) {
+		parentPath = parentPath || '';
+		for (var i = 0; i < items.length; i++) {
+			var item = items[i];
+			var path = (parentPath ? parentPath + '/' : '') + item.name + '@' + item.line;
+			if (item.children && item.children.length > 0) {
+				if (!collapsedPaths[path]) return true;
+				if (anyExpanded(item.children, path)) return true;
+			}
+		}
+		return false;
+	}
+
+	function isAllCollapsed() {
+		return !anyExpanded(allItems);
+	}
+
+	// 全部折叠 / 全部展开 切换
+	function toggleCollapseAll() {
+		if (isAllCollapsed()) {
+			collapsedPaths = {};
+		} else {
+			collectCollapsePaths(allItems);
+		}
+		filterItems(searchInput.value);
+		render();
+	}
+
+	// 根据当前状态更新按钮的图标与悬浮提示
+	function updateCollapseAllBtn() {
+		if (!collapseAllBtn) return;
+		if (isAllCollapsed()) {
+			collapseAllBtn.setAttribute('data-tooltip', '全部展开');
+			if (collapseAllIcon) collapseAllIcon.textContent = '\ueb95';
+		} else {
+			collapseAllBtn.setAttribute('data-tooltip', '全部折叠');
+			if (collapseAllIcon) collapseAllIcon.textContent = '\ueac5';
+		}
 	}
 
 	function render() {
@@ -81,6 +149,7 @@
 		if (flatItems.length === 0) {
 			outlineList.innerHTML = '<div class="empty-state">未找到符号</div>';
 			outlineList.scrollTop = 0;
+			updateCollapseAllBtn();
 			return;
 		}
 		var html = '';
@@ -98,6 +167,13 @@
 			}
 			if (isPreview) { cls += ' preview'; }
 			html += '<div class="' + cls + '" data-index="' + i + '" data-line="' + item.line + '" data-uri="' + item.uri + '" style="padding-left:' + (4 + indent) + 'px;">';
+			if (item.hasChildren) {
+				// chevron-down(展开/可折叠) / chevron-right(已折叠)，与 VS Code 内置大纲一致
+				var chevron = item.collapsed ? '\ueab6' : '\ueab4';
+				html += '<span class="fold-icon" data-fold="' + i + '">' + chevron + '</span>';
+			} else {
+				html += '<span class="fold-icon fold-icon-placeholder"></span>';
+			}
 			html += '<span class="codicon ' + symClass + '">' + codiconChar + '</span>';
 			html += '<span class="name">' + escapeHtml(item.name) + '</span>';
 			if (item.isDeclaration) {
@@ -119,8 +195,27 @@
 				});
 			})(items[k]);
 		}
+		// 折叠/展开箭头点击
+		var folds = outlineList.querySelectorAll('.fold-icon[data-fold]');
+		for (var f = 0; f < folds.length; f++) {
+			(function(el) {
+				el.addEventListener('click', function(ev) {
+					ev.stopPropagation();
+					ev.preventDefault();
+					var idx = parseInt(this.getAttribute('data-fold'));
+					var flat = flatItems;
+					if (idx < 0 || idx >= flat.length || !flat[idx].path) return;
+					var path = flat[idx].path;
+					if (collapsedPaths[path]) { delete collapsedPaths[path]; }
+					else { collapsedPaths[path] = true; }
+					filterItems(searchInput.value);
+					render();
+				});
+			})(folds[f]);
+		}
 		// 恢复滚动位置
 		outlineList.scrollTop = oldScrollTop;
+		updateCollapseAllBtn();
 	}
 
 	function escapeHtml(text) {
@@ -224,7 +319,7 @@
 	}
 
 	function filterItems(query) {
-		if (!query) { filteredItems = allItems; flatItems = flattenItems(filteredItems); return; }
+		if (!query) { filteredItems = allItems; flatItems = flattenItems(filteredItems, 0, '', false); return; }
 		var q = caseSensitive ? query : query.toLowerCase();
 		function matchName(name) {
 			var n = caseSensitive ? name : name.toLowerCase();
@@ -252,7 +347,7 @@
 			return result;
 		}
 		filteredItems = filterRecursive(allItems);
-		flatItems = flattenItems(filteredItems);
+		flatItems = flattenItems(filteredItems, 0, '', true);
 	}
 
 	searchInput.addEventListener('input', function() {

@@ -10,6 +10,66 @@ body {
 	display: flex;
 	flex-direction: column;
 }
+.outline-toolbar {
+	display: flex;
+	justify-content: flex-end;
+	/* 右内边距与 .search-box 保持一致(4px)，使折叠按钮与搜索框的模糊匹配按钮右缘对齐 */
+	padding: 0 4px 4px 4px;
+}
+.collapse-all-btn,
+.search-toggle {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 1px solid var(--vscode-input-border, transparent);
+	border-radius: 2px;
+	background: var(--vscode-input-background);
+	color: var(--vscode-foreground);
+	cursor: pointer;
+	font-size: 11px;
+	font-family: inherit;
+	flex-shrink: 0;
+	user-select: none;
+	position: relative;
+}
+.collapse-all-btn:hover,
+.search-toggle:hover { background: var(--vscode-list-hoverBackground); }
+.collapse-all-btn .codicon {
+	font-family: 'codicon'; font-size: 14px;
+	display: inline-flex; align-items: center; justify-content: center;
+}
+/* 悬浮提示：与 VS Code 内置 hover 提示风格一致 */
+.collapse-all-btn::after,
+.search-toggle::after {
+	content: attr(data-tooltip);
+	position: absolute;
+	top: 100%;
+	right: 0;
+	margin-top: 4px;
+	padding: 4px 8px;
+	background: var(--vscode-editorHoverWidget-background);
+	border: 1px solid var(--vscode-editorHoverWidget-border);
+	color: var(--vscode-editorHoverWidget-foreground);
+	border-radius: 2px;
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+	font-size: 12px;
+	line-height: 16px;
+	white-space: nowrap;
+	z-index: 100;
+	pointer-events: none;
+	opacity: 0;
+	visibility: hidden;
+	transition: opacity 0.1s ease 0s, visibility 0s linear 0.4s;
+}
+.collapse-all-btn:hover::after,
+.search-toggle:hover::after {
+	opacity: 1;
+	visibility: visible;
+	transition: opacity 0.1s ease 0.4s, visibility 0s linear 0.4s;
+}
 .search-box {
 	position: sticky; top: 0; z-index: 10;
 	background: var(--vscode-sideBar-background);
@@ -24,16 +84,6 @@ body {
 	font-size: inherit; font-family: inherit;
 }
 .search-input:focus { border-color: var(--vscode-focusBorder); }
-.search-toggle {
-	display: flex; align-items: center; justify-content: center;
-	width: 24px; height: 24px;
-	border: 1px solid var(--vscode-input-border, transparent);
-	border-radius: 2px; background: var(--vscode-input-background);
-	color: var(--vscode-descriptionForeground);
-	cursor: pointer; font-size: 11px; font-family: inherit;
-	flex-shrink: 0; user-select: none;
-}
-.search-toggle:hover { background: var(--vscode-list-hoverBackground); }
 .search-toggle.active {
 	background: var(--vscode-inputOption-activeBackground);
 	color: var(--vscode-inputOption-activeForeground);
@@ -67,6 +117,15 @@ body {
 	display: flex; align-items: center; justify-content: center;
 	text-rendering: auto; -webkit-font-smoothing: antialiased;
 }
+.fold-icon {
+	font-family: 'codicon'; font-size: 14px; cursor: pointer;
+	width: 16px; height: 16px; flex-shrink: 0;
+	display: flex; align-items: center; justify-content: center;
+	text-rendering: auto; -webkit-font-smoothing: antialiased;
+	user-select: none; color: var(--vscode-foreground); opacity: 0.8;
+}
+.fold-icon:hover { opacity: 1; color: var(--vscode-focusBorder); }
+.fold-icon-placeholder { cursor: default; pointer-events: none; }
 .sym-file { color: #4fc1ff; } .sym-module { color: #4fc1ff; }
 .sym-namespace { color: #4fc1ff; } .sym-package { color: #4fc1ff; }
 .sym-class { color: #dcdcaa; } .sym-method { color: #c586c0; }
