@@ -25,13 +25,25 @@
 		caseSensitive = !caseSensitive;
 		this.classList.toggle('active', caseSensitive);
 		filterItems(searchInput.value);
-		previewIndex = 0; selectedIndex = -1; render();
+		if (searchInput.value) {
+			previewIndex = 0; selectedIndex = -1;
+		} else {
+			previewIndex = -1; selectedIndex = -1;
+		}
+		render();
+		if (!searchInput.value) { selectByLine(lastCursorLine); }
 	});
 	toggleFuzzy.addEventListener('click', function() {
 		fuzzyMatch = !fuzzyMatch;
 		this.classList.toggle('active', fuzzyMatch);
 		filterItems(searchInput.value);
-		previewIndex = 0; selectedIndex = -1; render();
+		if (searchInput.value) {
+			previewIndex = 0; selectedIndex = -1;
+		} else {
+			previewIndex = -1; selectedIndex = -1;
+		}
+		render();
+		if (!searchInput.value) { selectByLine(lastCursorLine); }
 	});
 
 	const collapseAllBtn = document.getElementById('collapseAllBtn');
@@ -319,34 +331,43 @@
 	}
 
 	function filterItems(query) {
-		if (!query) { filteredItems = allItems; flatItems = flattenItems(filteredItems, 0, '', false); return; }
-		var q = caseSensitive ? query : query.toLowerCase();
+		// 支持空格分隔的多词搜索：每个词都必须匹配（AND），如 "app turn on"
+		// 词可匹配符号的完整层级路径（父链 + 自身名），如 "App" 下的 "TurnOn" 可被 "app turn on" 命中
+		var trimmed = (query || '').trim();
+		if (!trimmed) { filteredItems = allItems; flatItems = flattenItems(filteredItems, 0, '', false); return; }
+		var tokens = trimmed.split(/\s+/);
+		var q = tokens.map(function(t) { return caseSensitive ? t : t.toLowerCase(); });
 		function matchName(name) {
 			var n = caseSensitive ? name : name.toLowerCase();
-			if (fuzzyMatch) {
-				var qi = 0;
-				for (var ni = 0; ni < n.length && qi < q.length; ni++) {
-					if (n[ni] === q[qi]) qi++;
+			for (var ti = 0; ti < q.length; ti++) {
+				if (fuzzyMatch) {
+					var qi = 0;
+					for (var ni = 0; ni < n.length && qi < q[ti].length; ni++) {
+						if (n[ni] === q[ti][qi]) qi++;
+					}
+					if (qi !== q[ti].length) return false;
+				} else {
+					if (n.indexOf(q[ti]) === -1) return false;
 				}
-				return qi === q.length;
 			}
-			return n.indexOf(q) !== -1;
+			return true;
 		}
-		function filterRecursive(items) {
+		function filterRecursive(items, pathText) {
 			var result = [];
 			for (var i = 0; i < items.length; i++) {
 				var item = items[i];
-				var nameMatch = matchName(item.name);
-				var childMatch = filterRecursive(item.children || []);
-				if (nameMatch || childMatch.length > 0) {
+				var curPath = (pathText ? pathText + ' ' : '') + item.name;
+				var pathMatch = matchName(curPath);
+				var childMatch = filterRecursive(item.children || [], curPath);
+				if (pathMatch || childMatch.length > 0) {
 					var copy = Object.assign({}, item);
-					copy.children = nameMatch ? (item.children || []) : childMatch;
+					copy.children = pathMatch ? (item.children || []) : childMatch;
 					result.push(copy);
 				}
 			}
 			return result;
 		}
-		filteredItems = filterRecursive(allItems);
+		filteredItems = filterRecursive(allItems, '');
 		flatItems = flattenItems(filteredItems, 0, '', true);
 	}
 
@@ -374,14 +395,8 @@
 		if (related && (outlineList.contains(related) || toggleCase.contains(related) || toggleFuzzy.contains(related) || related === searchInput)) {
 			return;
 		}
-		// 焦点移出 webview，清除搜索内容
-		if (searchInput.value) {
-			searchInput.value = '';
-			filterItems('');
-			previewIndex = -1;
-			render();
-			vscode.postMessage({ type: 'getCursorLine' });
-		}
+		// 点击 webview 内空白区域仅失去焦点，不清空搜索；
+		// 焦点真正移出 webview（切到编辑器等其他界面）时由 window blur 统一清空
 	});
 
 	searchInput.addEventListener('keydown', function(e) {
@@ -423,12 +438,21 @@
 	});
 	outlineList.addEventListener('blur', function(e) {
                 render(); exitShortcutMode();
-                // 焦点移出 webview 时清除搜索
-                var related = e.relatedTarget;
-                if (!related || (!outlineList.contains(related) && !searchInput.contains(related) && related !== searchInput && !toggleCase.contains(related) && !toggleFuzzy.contains(related))) {
-                        if (searchInput.value) { searchInput.value = ''; filterItems(''); render(); selectByLine(lastCursorLine); }
-                }
+                // 点击 webview 内空白区域仅失去焦点，不清空搜索；
+                // 焦点真正移出 webview（切到编辑器等其他界面）时由 window blur 统一清空
         });
+
+	// 整个 webview 失焦（切到编辑器等其他界面）时清空搜索并恢复光标跟随
+	window.addEventListener('blur', function() {
+		if (searchInput.value) {
+			searchInput.value = '';
+			filterItems('');
+			previewIndex = -1;
+			selectedIndex = -1;
+			render();
+			selectByLine(lastCursorLine);
+		}
+	});
 
 document.addEventListener('keydown', function(e) {
 		if (shortcutMode && e.target !== searchInput) {
@@ -508,6 +532,9 @@ document.addEventListener('keydown', function(e) {
 				if (!isOutlineFocused() && searchInput.value) {
 					searchInput.value = '';
 					filterItems('');
+					previewIndex = -1;
+					selectedIndex = -1;
+					render();
 				}
 				if (!navLockTimer && !shortcutMode) selectByLine(message.line);
 				break;
@@ -523,7 +550,7 @@ document.addEventListener('keydown', function(e) {
 				searchInput.select();
 				break;
 			case 'keybindingChanged':
-				searchInput.placeholder = '搜索大纲 (' + message.keybinding + ')';
+				searchInput.placeholder = '搜索大纲（空格分隔多词）(' + message.keybinding + ')';
 				break;
 		}
 	});

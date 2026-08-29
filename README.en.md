@@ -14,6 +14,7 @@ An enhanced VS Code outline view with search, keyboard navigation, shortcut jump
 
 ### 🔍 Search & Filter
 - Real-time filtering: type to search, instantly locate symbols
+- Multi-word search: separate keywords with spaces, all must match (e.g. `app turn on`); words can match across the full symbol hierarchy path (e.g. a `TurnOn` method under class `App` is hit by `app turn on`)
 - Case-sensitive toggle (`Aa` button)
 - Fuzzy search toggle (`.*` button) — characters match in sequence
 - Preview cursor auto-points to the first result after searching
